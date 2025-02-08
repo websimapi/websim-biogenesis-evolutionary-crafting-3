@@ -371,11 +371,10 @@ export function displayCreature(creature) {
   
   const existingCard = catalog.querySelector(`[data-id="${creature.id}"]`);
   if (existingCard) {
-    if (creature.firstTime || (creature.generatedImage && !existingCard.querySelector(`.generated-image[data-src="${creature.generatedImage}"]`))) {
+    if (creature.generatedImage && existingCard.querySelector(`.generated-image[data-src="${creature.generatedImage}"]`) === null) {
       existingCard.innerHTML = getCreatureCardContent(creature);
     }
-    creature.firstTime = false;
-    return;
+    return; 
   }
   
   const card = document.createElement("div");

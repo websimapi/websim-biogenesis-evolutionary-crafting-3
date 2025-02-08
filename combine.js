@@ -174,21 +174,17 @@ export async function combineElements() {
   saveGameData();
 }
 
-/* 
-  Add the discovery to the global records and, if discovered by the current player,
-  add it to their available (input) pool.
-  This function now checks if the discovery already exists in globalRecipes
-  to prevent duplicate sending to the global catalog.
-*/
+// Add discovery to global records with duplicate prevention
 export async function addDiscovery(creature) {
   if (!creature.id) {
     creature.id = creature.name.toLowerCase().replace(/ /g, "-");
   }
   
-  // Prevent duplicates
+  // Early return if already in global recipes with same image
   if (globalRecipes[creature.id]) {
     if (creature.generatedImage && creature.generatedImage !== globalRecipes[creature.id].generatedImage) {
       globalRecipes[creature.id].generatedImage = creature.generatedImage;
+      saveGameData();
     }
     return;
   }
@@ -200,8 +196,10 @@ export async function addDiscovery(creature) {
   globalRecipes[creature.id] = creature;
   
   try {
+    // Check if recipe already exists in database
     const existing = await room.collection("recipe").filter({ id: creature.id }).getList();
-    if (!(existing && existing.length > 0)) {
+    if (!existing || existing.length === 0) {
+      // Only create if it doesn't exist
       await room.collection("recipe").create({
         ...creature,
         generatedImage: creature.generatedImage || null,
@@ -212,86 +210,73 @@ export async function addDiscovery(creature) {
     console.error("Error saving global discovery:", error);
   }
   
+  // Only add to input pool if discovered by current user and not already present
   if (creature.discovered_by && creature.discovered_by.username === currentUser) {
     const componentData = {
       ...creature,
       componentType: creature.category,
       cost: creature.price || 15,
-      svg: creature.svg
+      svg: creature.svg // Always use SVG for input pool
     };
-    const componentExists = (array, id) => array.some(item => item.id === id);
+    
+    const addToPool = (pool, component) => {
+      const exists = pool.some(item => item.id === component.id);
+      if (!exists) {
+        pool.push(component);
+        return true;
+      }
+      return false;
+    };
+    
+    let updated = false;
     switch (creature.category.toLowerCase()) {
       case "element":
-        if (!componentExists(availableElements, creature.id)) {
-          availableElements.push(componentData);
-          resortComponents();
-          renderElementsPanel();
-        }
+        updated = addToPool(availableElements, componentData);
+        if (updated) renderElementsPanel();
         break;
       case "biological":
-        if (!componentExists(availableBiologicals, creature.id)) {
-          availableBiologicals.push(componentData);
-          resortComponents();
-          renderBiologicalPanel();
-        }
+        updated = addToPool(availableBiologicals, componentData);
+        if (updated) renderBiologicalPanel();
         break;
       case "energy":
-        if (!componentExists(availableEnergy, creature.id)) {
-          availableEnergy.push(componentData);
-          resortComponents();
-          renderEnergyPanel();
-        }
+        updated = addToPool(availableEnergy, componentData);
+        if (updated) renderEnergyPanel();
         break;
       case "essence":
-        if (!componentExists(availableEssence, creature.id)) {
-          availableEssence.push(componentData);
-          resortComponents();
-          renderEssencePanel();
-        }
+        updated = addToPool(availableEssence, componentData);
+        if (updated) renderEssencePanel();
         break;
       case "people":
-        if (!componentExists(availablePeople, creature.id)) {
-          availablePeople.push(componentData);
-          resortComponents();
-          renderPeoplePanel();
-        }
+        updated = addToPool(availablePeople, componentData);
+        if (updated) renderPeoplePanel();
         break;
       case "places":
-        if (!componentExists(availablePlaces, creature.id)) {
-          availablePlaces.push(componentData);
-          resortComponents();
-          renderPlacesPanel();
-        }
+        updated = addToPool(availablePlaces, componentData);
+        if (updated) renderPlacesPanel();
         break;
       case "nexus":
-        if (!componentExists(availableNexus, creature.id)) {
-          availableNexus.push(componentData);
-          resortComponents();
-          renderNexusPanel();
-        }
+        updated = addToPool(availableNexus, componentData);
+        if (updated) renderNexusPanel();
         break;
       case "mythical":
-        if (!componentExists(availableMythical, creature.id)) {
-          availableMythical.push(componentData);
-          resortComponents();
-          renderMythicalPanel();
-        }
+        updated = addToPool(availableMythical, componentData);
+        if (updated) renderMythicalPanel();
         break;
       default:
-        if (!componentExists(availableSpecials, creature.id)) {
-          availableSpecials.push(componentData);
-          resortComponents();
-          renderSpecialsPanel();
-        }
+        updated = addToPool(availableSpecials, componentData);
+        if (updated) renderSpecialsPanel();
         break;
     }
     
     if (!ownedRecipes.some(recipe => recipe.id === creature.id)) {
       ownedRecipes.push(creature);
     }
+    
+    if (updated) {
+      resortComponents();
+      saveGameData();
+    }
   }
-  
-  saveGameData();
 }
 
 // Handle incoming discovery events from other players.
@@ -524,7 +509,7 @@ function showGeneratedImage(container, creature, imageUrl) {
   }
 }
 
-// Update function to save the generated preview image globally into the database.
+// Handle image generation and saving with duplicate prevention
 export async function handleSavePreviewImage(creature, newImageUrl) {
   try {
     let websimUrl = newImageUrl;
@@ -533,36 +518,37 @@ export async function handleSavePreviewImage(creature, newImageUrl) {
       const blob = await response.blob();
       websimUrl = await websim.upload(blob);
     }
+    
     creature.generatedImage = websimUrl;
+    
+    // Update global recipes without creating duplicates
     if (globalRecipes[creature.id]) {
       globalRecipes[creature.id].generatedImage = websimUrl;
       globalRecipes[creature.id].lastGeneratedAt = new Date().toISOString();
     }
+    
     const room = getRoom();
     if (room) {
-      try {
-        const existing = await room.collection("recipe").filter({ id: creature.id }).getList();
-        if (existing && existing.length > 0) {
-          await room.collection("recipe").update(existing[0].id, {
-            ...creature,
-            generatedImage: websimUrl,
-            lastGeneratedAt: new Date().toISOString()
-          });
-        } else {
-          await room.collection("recipe").create({
-            ...creature,
-            generatedImage: websimUrl,
-            lastGeneratedAt: new Date().toISOString()
-          });
-        }
-      } catch (error) {
-        console.error("Error updating recipe with image URL:", error);
-        throw error;
+      const existing = await room.collection("recipe").filter({ id: creature.id }).getList();
+      if (existing && existing.length > 0) {
+        // Update existing record
+        await room.collection("recipe").update(existing[0].id, {
+          ...creature,
+          generatedImage: websimUrl,
+          lastGeneratedAt: new Date().toISOString()
+        });
+      } else {
+        // Create new record only if it doesn't exist
+        await room.collection("recipe").create({
+          ...creature,
+          generatedImage: websimUrl,
+          lastGeneratedAt: new Date().toISOString()
+        });
       }
     }
-    // Guard to ensure the discovery is marked as saved, preventing duplicate addition.
-    globalRecipes[creature.id] = creature;
+    
     saveGameData();
+    renderStore();
     renderGlobalCatalog();
   } catch (error) {
     console.error("Error saving preview image:", error);
