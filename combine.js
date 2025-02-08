@@ -35,6 +35,7 @@ import {
   renderMythicalPanel,
   showNewOutputOverlay,
   renderStore,
+  renderGlobalCatalog,
   displayCreature
 } from "./render.js";
 
@@ -478,29 +479,36 @@ function showGeneratedImage(container, creature, imageUrl) {
       </div>
     </div>
   `;
-  
+
   const saveBtn = container.querySelector("#save-preview-btn");
   const regenBtn = container.querySelector("#regenerate-btn");
   const genImg = document.getElementById(uniqueId);
-  
+
   if (saveBtn) {
     saveBtn.addEventListener("click", async (e) => {
       e.stopPropagation();
       try {
-        await handleSavePreviewImage(creature, imageUrl);
-        await addDiscovery(creature);
-        renderStore();
-        renderGlobalCatalog();
-        alert("Creation saved and cataloged!");
-        const overlay = document.getElementById("new-output-overlay");
-        if (overlay) overlay.style.display = "none";
+        const imgSrc = genImg.src;
+        if (imgSrc && imgSrc !== imageUrl) {
+          const response = await fetch(imgSrc);
+          const blob = await response.blob();
+          const websimUrl = await websim.upload(blob);
+          creature.generatedImage = websimUrl;
+          await handleSavePreviewImage(creature, websimUrl);
+          await addDiscovery(creature);
+          renderStore();
+          renderGlobalCatalog();
+          alert("Creation saved and cataloged!");
+          const overlay = document.getElementById("new-output-overlay");
+          if (overlay) overlay.style.display = "none";
+        }
       } catch (error) {
         console.error("Error saving preview:", error);
         alert("Failed to save preview image. Please try again.");
       }
-    }, { once: true });
+    });
   }
-  
+
   if (regenBtn) {
     regenBtn.addEventListener("click", async (e) => {
       e.stopPropagation();
@@ -512,7 +520,7 @@ function showGeneratedImage(container, creature, imageUrl) {
         container.innerHTML = creature.svg;
         alert("Failed to generate new image.");
       }
-    }, { once: true });
+    });
   }
 }
 
@@ -565,6 +573,7 @@ export async function handleSavePreviewImage(creature, newImageUrl) {
 // Function to handle SVG version selection.
 export async function handleSvgVersion(creature) {
   await addDiscovery(creature);
+  // Removed explicit displayCreature call to avoid duplication.
   renderStore();
   renderGlobalCatalog();
 }
