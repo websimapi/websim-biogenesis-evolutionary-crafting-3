@@ -371,11 +371,10 @@ export function displayCreature(creature) {
   
   const existingCard = catalog.querySelector(`[data-id="${creature.id}"]`);
   if (existingCard) {
-    if (creature.firstTime || (creature.generatedImage && !existingCard.querySelector(`.generated-image[data-src="${creature.generatedImage}"]`))) {
+    if (creature.generatedImage && existingCard.querySelector(`.generated-image[data-src="${creature.generatedImage}"]`) === null) {
       existingCard.innerHTML = getCreatureCardContent(creature);
     }
-    creature.firstTime = false;
-    return;
+    return; 
   }
   
   const card = document.createElement("div");
@@ -523,6 +522,12 @@ export function renderGlobalCatalog() {
   const sortSelect = document.getElementById("catalog-sort");
   const sortBy = sortSelect ? sortSelect.value : "newest";
   let recipes = Object.values(globalRecipes);
+  
+  // Remove duplicates by ID
+  recipes = recipes.filter((recipe, index, self) =>
+    index === self.findIndex((r) => r.id === recipe.id)
+  );
+  
   if (sortBy === "newest") {
     recipes.sort((a, b) => new Date(b.discovered_at) - new Date(a.discovered_at));
   } else if (sortBy === "alphabetical") {
@@ -533,6 +538,7 @@ export function renderGlobalCatalog() {
   } else if (sortBy === "category") {
     recipes.sort((a, b) => a.category.localeCompare(b.category));
   }
+  
   recipes.forEach(recipe => {
     if (catalog.querySelector(`[data-id="${recipe.id}"]`)) return;
     const card = document.createElement("div");
